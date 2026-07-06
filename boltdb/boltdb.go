@@ -38,6 +38,19 @@ func New(filename string) *BoltDB {
 	}
 }
 
+func BucketFromTx(tx *Tx, name []byte) *TxBucket {
+	if tx == nil {
+		return nil
+	}
+
+	bucket := tx.Bucket(name)
+	if bucket == nil {
+		return nil
+	}
+
+	return &TxBucket{bucket: bucket}
+}
+
 // SetTimeout sets the connection timeout (should be called before Connect)
 func (b *BoltDB) SetTimeout(timeout time.Duration) *BoltDB {
 	b.Timeout = timeout
@@ -228,42 +241,24 @@ func (b *Bucket) Delete(key []byte) error {
 // ForEach iterates prefix keys
 func (b *Bucket) ForEach(prefix []byte, fn func(k, v []byte) error) error {
 	return b.View(func(tx *TxBucket) error {
-		c := tx.Cursor()
-		for k, v := c.Seek(prefix); k != nil && bytes.HasPrefix(k, prefix); k, v = c.Next() {
-			key := bytes.Clone(k)
-			val := bytes.Clone(v)
-			if err := fn(key, val); err != nil {
-				return err
-			}
-		}
-		return nil
+		return tx.ForEach(prefix, fn)
 	})
 }
 
 // DeletePrefix deletes keys by prefix
 func (b *Bucket) DeletePrefix(prefix []byte) error {
 	return b.Update(func(tx *TxBucket) error {
-		c := tx.Cursor()
-		for k, _ := c.Seek(prefix); k != nil && bytes.HasPrefix(k, prefix); {
-			key := bytes.Clone(k)
-			k, _ = c.Next()
-			if err := tx.Delete(key); err != nil {
-				return err
-			}
-		}
-		return nil
+		return tx.DeletePrefix(prefix)
 	})
 }
 
 // ListKeyValues loads entire bucket
 func (b *Bucket) ListKeyValues() (map[string]string, error) {
-	res := make(map[string]string)
+	var res map[string]string
 	err := b.View(func(tx *TxBucket) error {
-		c := tx.Cursor()
-		for k, v := c.First(); k != nil; k, v = c.Next() {
-			res[string(k)] = string(v)
-		}
-		return nil
+		var err error
+		res, err = tx.ListKeyValues()
+		return err
 	})
 	return res, err
 }
@@ -282,6 +277,46 @@ func (b *TxBucket) Put(key, value []byte) error {
 
 func (b *TxBucket) Delete(key []byte) error {
 	return b.bucket.Delete(key)
+}
+
+// ForEach iterates prefix keys within a transaction bucket.
+func (b *TxBucket) ForEach(prefix []byte, fn func(k, v []byte) error) error {
+	c := b.Cursor()
+	for k, v := c.Seek(prefix); k != nil && bytes.HasPrefix(k, prefix); k, v = c.Next() {
+		key := bytes.Clone(k)
+		val := bytes.Clone(v)
+		if err := fn(key, val); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// DeletePrefix deletes keys by prefix within a transaction bucket.
+func (b *TxBucket) DeletePrefix(prefix []byte) error {
+	c := b.Cursor()
+	for k, _ := c.Seek(prefix); k != nil && bytes.HasPrefix(k, prefix); {
+		key := bytes.Clone(k)
+		k, _ = c.Next()
+		if err := b.Delete(key); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// ListKeyValues loads the entire transaction bucket.
+func (b *TxBucket) ListKeyValues() (map[string]string, error) {
+	res := make(map[string]string)
+	c := b.Cursor()
+	for k, v := c.First(); k != nil; k, v = c.Next() {
+		res[string(k)] = string(v)
+	}
+	return res, nil
+}
+
+func (b *TxBucket) Raw() *bolt.Bucket {
+	return b.bucket
 }
 
 func (b *TxBucket) Cursor() *bolt.Cursor {
