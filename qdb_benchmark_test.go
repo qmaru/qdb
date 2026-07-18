@@ -34,10 +34,9 @@ func BenchmarkBadger(b *testing.B) {
 		b.Fatal(err)
 	}
 
-	b.ResetTimer()
 	b.ReportAllocs()
 
-	for i := 0; i < b.N; i++ {
+	for b.Loop() {
 		if err := db.View(func(txn *badger.Txn) error {
 			item, err := txn.Get([]byte("qmaru"))
 			if err != nil {
@@ -58,10 +57,9 @@ func BenchmarkBadger_Write(b *testing.B) {
 	}
 	defer db.Close()
 
-	b.ResetTimer()
 	b.ReportAllocs()
 
-	for i := 0; i < b.N; i++ {
+	for i := 0; b.Loop(); i++ {
 		key := []byte("key_write_" + strconv.Itoa(i))
 		val := []byte("value_write_" + strconv.Itoa(i))
 		if err := db.Update(func(txn *badger.Txn) error {
@@ -81,8 +79,8 @@ func BenchmarkBadger_Read(b *testing.B) {
 	defer db.Close()
 
 	if err := db.Update(func(txn *badger.Txn) error {
-		for i := 0; i < keys; i++ {
-			if err := txn.Set([]byte(fmt.Sprintf("rk_%d", i)), []byte("v")); err != nil {
+		for i := range keys {
+			if err := txn.Set(fmt.Appendf(nil, "rk_%d", i), []byte("v")); err != nil {
 				return err
 			}
 		}
@@ -91,13 +89,12 @@ func BenchmarkBadger_Read(b *testing.B) {
 		b.Fatal(err)
 	}
 
-	b.ResetTimer()
 	b.ReportAllocs()
 
-	for i := 0; i < b.N; i++ {
+	for i := 0; b.Loop(); i++ {
 		idx := i % keys
 		if err := db.View(func(txn *badger.Txn) error {
-			item, err := txn.Get([]byte(fmt.Sprintf("rk_%d", idx)))
+			item, err := txn.Get(fmt.Appendf(nil, "rk_%d", idx))
 			if err != nil {
 				return err
 			}
@@ -116,13 +113,13 @@ func BenchmarkBadger_WriteParallel(b *testing.B) {
 	}
 	defer db.Close()
 
-	var counter uint64
+	var counter atomic.Uint64
 	b.ResetTimer()
 	b.ReportAllocs()
 
 	b.RunParallel(func(pb *testing.PB) {
 		for pb.Next() {
-			id := atomic.AddUint64(&counter, 1)
+			id := counter.Add(1)
 			key := []byte("wpar_" + strconv.FormatUint(id, 10))
 			val := []byte("v")
 			if err := db.Update(func(txn *badger.Txn) error {
@@ -143,8 +140,8 @@ func BenchmarkBadger_ReadParallel(b *testing.B) {
 	defer db.Close()
 
 	if err := db.Update(func(txn *badger.Txn) error {
-		for i := 0; i < keys; i++ {
-			if err := txn.Set([]byte(fmt.Sprintf("rpar_%d", i)), []byte("v")); err != nil {
+		for i := range keys {
+			if err := txn.Set(fmt.Appendf(nil, "rpar_%d", i), []byte("v")); err != nil {
 				return err
 			}
 		}
@@ -162,7 +159,7 @@ func BenchmarkBadger_ReadParallel(b *testing.B) {
 		for pb.Next() {
 			idx := r.Intn(keys)
 			if err := db.View(func(txn *badger.Txn) error {
-				item, err := txn.Get([]byte(fmt.Sprintf("rpar_%d", idx)))
+				item, err := txn.Get(fmt.Appendf(nil, "rpar_%d", idx))
 				if err != nil {
 					return err
 				}
@@ -184,8 +181,8 @@ func BenchmarkBadger_ReadWriteParallel(b *testing.B) {
 	defer db.Close()
 
 	if err := db.Update(func(txn *badger.Txn) error {
-		for i := 0; i < keys; i++ {
-			if err := txn.Set([]byte(fmt.Sprintf("rw_%d", i)), []byte("v")); err != nil {
+		for i := range keys {
+			if err := txn.Set(fmt.Appendf(nil, "rw_%d", i), []byte("v")); err != nil {
 				return err
 			}
 		}
@@ -194,7 +191,7 @@ func BenchmarkBadger_ReadWriteParallel(b *testing.B) {
 		b.Fatal(err)
 	}
 
-	var wcounter uint64
+	var wcounter atomic.Uint64
 	r := rand.New(rand.NewSource(time.Now().UnixNano()))
 
 	b.ResetTimer()
@@ -203,7 +200,7 @@ func BenchmarkBadger_ReadWriteParallel(b *testing.B) {
 	b.RunParallel(func(pb *testing.PB) {
 		for pb.Next() {
 			if r.Intn(4) == 0 {
-				id := atomic.AddUint64(&wcounter, 1)
+				id := wcounter.Add(1)
 				key := []byte("rw_w_" + strconv.FormatUint(id, 10))
 				if err := db.Update(func(txn *badger.Txn) error {
 					return txn.Set(key, []byte("v"))
@@ -213,7 +210,7 @@ func BenchmarkBadger_ReadWriteParallel(b *testing.B) {
 			} else {
 				idx := r.Intn(keys)
 				if err := db.View(func(txn *badger.Txn) error {
-					item, err := txn.Get([]byte(fmt.Sprintf("rw_%d", idx)))
+					item, err := txn.Get(fmt.Appendf(nil, "rw_%d", idx))
 					if err != nil {
 						return err
 					}

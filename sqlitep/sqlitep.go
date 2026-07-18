@@ -5,7 +5,7 @@ import (
 
 	"github.com/qmaru/qdb/internal"
 
-	_ "github.com/glebarez/go-sqlite"
+	_ "modernc.org/sqlite"
 )
 
 type Tx = *sql.Tx

@@ -19,7 +19,7 @@ import (
 
 func runConcurrentReaders(t *testing.T, readers int, work func(t *testing.T)) {
 	t.Helper()
-	for i := 0; i < readers; i++ {
+	for i := range readers {
 		i := i
 		t.Run(fmt.Sprintf("reader-%d", i), func(t *testing.T) {
 			t.Parallel()
