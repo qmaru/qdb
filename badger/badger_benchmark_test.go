@@ -1,4 +1,4 @@
-package qdb
+package badger_test
 
 import (
 	"fmt"
